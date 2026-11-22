@@ -1,0 +1,70 @@
+services:
+  db:
+    image: postgres:17
+    # Значения по умолчанию только для локальной разработки.
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-phonebook}
+      POSTGRES_USER: ${POSTGRES_USER:-phonebook}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-phonebook_local}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks:
+      - database
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 4s
+      timeout: 3s
+      retries: 15
+  core:
+    build: ./core
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_DB: ${POSTGRES_DB:-phonebook}
+      POSTGRES_USER: ${POSTGRES_USER:-phonebook}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-phonebook_local}
+    networks:
+      - database
+      - default
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=3).close()"]
+      interval: 4s
+      timeout: 4s
+      retries: 15
+  reports:
+    build: ./reports
+    environment:
+      CORE_API_BASE_URL: ${CORE_API_BASE_URL:-http://core:8000/api/v1}
+    ports:
+      - "127.0.0.1:8001:8001"
+    depends_on:
+      core:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8001/health', timeout=3).close()"]
+      interval: 4s
+      timeout: 4s
+      retries: 15
+  frontend:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:8080:80"
+    depends_on:
+      core:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 4s
+      timeout: 3s
+      retries: 15
+
+networks:
+  database:
+    internal: true
+
+volumes:
+  pgdata:
